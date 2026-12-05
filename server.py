@@ -11,8 +11,9 @@ from urllib.parse import urlparse
 
 from app.db import init_database
 from app.router import dispatch_api_request
+from app.views import render_full_page
 
-CLIENT_DIST = Path(__file__).resolve().parent / "client" / "dist"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def make_handler(conn):
@@ -27,6 +28,14 @@ def make_handler(conn):
             self.send_response(status)
             self._send_cors()
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_html(self, status: int, html_text: str):
+            raw = html_text.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -59,21 +68,22 @@ def make_handler(conn):
             if parsed.path.startswith("/api"):
                 return self._handle_api("GET")
 
-            if not CLIENT_DIST.exists():
-                return self._send_json(503, {"error": "Frontend build not found. Run `npm run build`."})
+            if parsed.path.startswith("/static/"):
+                rel = parsed.path.removeprefix("/static/")
+                candidate = (STATIC_DIR / rel).resolve()
+                if str(candidate).startswith(str(STATIC_DIR.resolve())) and candidate.is_file():
+                    content = candidate.read_bytes()
+                    mime, _ = mimetypes.guess_type(str(candidate))
+                    self.send_response(200)
+                    self.send_header("Content-Type", mime or "application/octet-stream")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
+                return self._send_json(404, {"error": "Static asset not found."})
 
-            rel_path = parsed.path.lstrip("/") or "index.html"
-            candidate = (CLIENT_DIST / rel_path).resolve()
-            if not str(candidate).startswith(str(CLIENT_DIST.resolve())) or not candidate.is_file():
-                candidate = CLIENT_DIST / "index.html"
-
-            content = candidate.read_bytes()
-            mime, _ = mimetypes.guess_type(str(candidate))
-            self.send_response(200)
-            self.send_header("Content-Type", mime or "application/octet-stream")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
+            _, matrix_data = dispatch_api_request(conn, "GET", "/api/matrix", parsed.query)
+            return self._send_html(200, render_full_page(matrix_data))
 
         def do_POST(self):
             return self._handle_api("POST")

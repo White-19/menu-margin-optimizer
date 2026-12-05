@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from app.matrix import compute_menu_matrix, simulate_combo
+from app.views import render_dashboard_fragments
 
 
 def _load_matrix_data(conn: sqlite3.Connection, popularity_factor: float = 0.7) -> dict[str, Any]:
@@ -136,6 +137,26 @@ def dispatch_api_request(
             "combos": hydrated_combos,
             "defaults": {"baselineAov": baseline_aov, "baselineOrders": baseline_orders},
         }
+
+    if method == "GET" and path == "/api/fragments":
+        _, matrix_data = dispatch_api_request(conn, "GET", "/api/matrix", query_string)
+        raw_factor = matrix_data["summary"]["popularityFactor"]
+        quadrant_filter = query.get("quadrantFilter", ["All"])[0]
+        raw_sel = query.get("selectedItemId", [""])[0]
+        selected_id = int(raw_sel) if raw_sel.isdigit() else None
+        show_labels = query.get("showLabels", ["1"])[0] != "0"
+        sort_key = query.get("sortKey", ["totalProfit"])[0]
+        sort_dir = query.get("sortDir", ["desc"])[0]
+        fragments = render_dashboard_fragments(
+            matrix_data,
+            popularity_factor=raw_factor,
+            quadrant_filter=quadrant_filter,
+            selected_item_id=selected_id,
+            show_labels=show_labels,
+            sort_key=sort_key,
+            sort_dir=sort_dir,
+        )
+        return 200, fragments
 
     if method == "PATCH" and path == "/api/settings":
         existing = conn.execute(

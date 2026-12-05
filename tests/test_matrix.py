@@ -7,6 +7,7 @@ import unittest
 from app.db import init_database
 from app.matrix import compute_menu_matrix, simulate_combo
 from app.router import dispatch_api_request
+from app.views import render_full_page
 
 
 class MatrixTests(unittest.TestCase):
@@ -113,6 +114,16 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(import_res["updated"], 1)
             self.assertEqual(import_res["inserted"], 1)
+
+            status, fragments = dispatch_api_request(conn, "GET", "/api/fragments", "quadrantFilter=Star")
+            self.assertEqual(status, 200)
+            self.assertIn("<svg", fragments["svgHtml"])
+            self.assertIn("Iced Latte", fragments["tableRowsHtml"])
+
+            _, latest = dispatch_api_request(conn, "GET", "/api/matrix")
+            page_html = render_full_page(latest)
+            self.assertIn("Roast &amp; Crumb", page_html)
+            self.assertIn("Menu Map", page_html)
         finally:
             conn.close()
 
